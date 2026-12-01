@@ -18,7 +18,7 @@ T3 可通过本地 ACP 命令启动 `native-acp.mjs`。适配器用 macOS 辅助
 
 T3 Code → 本地 ACP 进程 → 127.0.0.1 HTTP 中继 → 浏览器扩展 → Gemini Web。
 
-Gemini 返回结构化工具请求 → ACP 申请 T3 授权 → gemini-space 工具引擎执行 → 结果送回 Gemini → 最终回复显示在 T3。
+Gemini 返回结构化工具请求 → ACP 申请 T3 授权 → T3 Link 工具引擎执行 → 结果送回 Gemini → 最终回复显示在 T3。
 
 每个 ACP 会话对应一个独立 Gemini 标签页。模型沿用 Gemini 页面当前选择，T3 中的 `gemini-web` 是桥接标识，不保证具体 Google 模型版本。
 
@@ -36,17 +36,15 @@ Gemini 返回结构化工具请求 → ACP 申请 T3 授权 → gemini-space 工
 
 需要 Node.js >=22.19 且 <27、Chrome/Edge 类支持 Manifest V3 的浏览器，以及一个已登录的 Gemini 账号。
 
-工具引擎暂时复用相邻目录的 [gemini-space](https://github.com/cunninghamcard-bit/gemini-space)：
-
+在 T3 Link 仓库根目录执行：
 ```sh
-cd ../gemini-space
-npx --yes pnpm@11.25.0 install --frozen-lockfile
-npx --yes pnpm@11.25.0 build
-cd ../t3-link
+npm ci
 npm run setup
 ```
 
-本桥接项目本身没有 npm 依赖。`GEMINI_SPACE_PATH` 可指定其他 gemini-space 源码根目录（需先构建 dist）。
+工具和 MCP 服务源码位于 `runtime/`，由本项目维护。兼容实现源自 Gemini Space（MIT），许可见 [runtime/LICENSE](runtime/LICENSE)。安装、构建与启动均可在本仓库完成。
+
+文件 MCP 服务用 `DEVSPACE_CONFIG_DIR` 指向含 `config.jsonc` 和 `auth.json` 的私有目录，启动命令为 `node runtime/server.js`。文件与命令工具按进程权限运行，建议使用仓库中的 Containerfile 构建镜像，只挂载已授权的项目目录。只读 T3 MCP 服务用 `T3_LINK_CONFIG_DIR` 指向独立配置目录，其中另需一个名为 `bearer` 的 T3 只读令牌文件，然后运行 `node t3-mcp.mjs`。沿用既有域名、OAuth 配置和持久化数据库可保留客户端授权。
 
 ### 1. 在已登录 Gemini 的浏览器安装扩展
 
@@ -96,4 +94,4 @@ npm test
 
 首版不支持图片/附件、T3 MCP 服务器转交、Web 历史会话导入、重启后恢复、模型切换、并行 ACP 进程。取消时会终止该 ACP 会话的本地后台任务。页面操作依赖 `model-response` 等 DOM 选择器，需在真实账号页面上完成兼容性验证。
 
-`gemini-space` 的 workspace 是默认工作目录，并非文件系统沙箱；工具按登录用户权限运行，T3 的工具授权仍然适用。发送给 Gemini 的代码、命令输出和请求会进入该 Google 账号的 Web 对话中。
+Web ACP 的 workspace 是默认工作目录，并非文件系统沙箱；工具按登录用户权限运行，T3 的工具授权仍然适用。发送给 Gemini 的代码、命令输出和请求会进入该 Google 账号的 Web 对话中。

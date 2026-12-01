@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, isAbsolute } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Rpc, parseAnswer } from './protocol.mjs';
+import { AgyBridge } from './runtime/agy-bridge.js';
 import { Relay } from './relay.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -18,10 +19,6 @@ if (process.argv.includes('--setup')) {
   process.exit(0);
 }
 
-const engineRoot = resolve(process.env.GEMINI_SPACE_PATH ?? resolve(root, '../gemini-space'));
-const { AgyBridge } = await import(pathToFileURL(resolve(engineRoot, 'dist/agy-bridge.js')).href).catch(() => {
-  throw new Error(`Build gemini-space first: ${engineRoot}. Set GEMINI_SPACE_PATH to change its location.`);
-});
 const relay = new Relay({ token, port });
 await relay.start().catch(error => {
   if (error.code === 'EADDRINUSE') throw new Error(`Port ${port} is in use. This prototype supports one active ACP process. Close the other Gemini Web provider session first.`);
