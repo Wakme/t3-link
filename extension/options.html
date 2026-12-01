@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>T3 Link for Gemini</title>
+<style>body{font:16px system-ui;max-width:650px;margin:60px auto;padding:24px;color:#17221b}label{display:block;margin:24px 0}input{display:block;width:100%;box-sizing:border-box;padding:10px;margin-top:8px}button{padding:10px 20px}input[type=checkbox]{display:inline;width:auto}pre{white-space:pre-wrap;color:#345343}</style>
+<h1>T3 Link for Gemini</h1>
+<p>在已登录 Gemini 的浏览器中启用。桥接器会为每个 T3 会话打开独立的 Gemini 标签页。</p>
+<form id="settings">
+<label>Google 账号序号（/u/ 后面的数字）<input id="accountIndex" type="number" min="0" step="1" value="0" required></label>
+<label>预期 Google 账号（发送前校验）<input id="accountEmail" type="email" placeholder="your-account@gmail.com" required></label>
+<label>本地端口<input id="port" type="number" min="1024" max="65535" value="7677" required></label>
+<label>配对密钥<input id="token" type="password" autocomplete="off" required></label>
+<p>密钥文件路径由 <code>npm run setup</code> 输出。密钥只保存在本机扩展存储中。</p>
+<label><input id="enabled" type="checkbox"> 启用桥接</label>
+<button type="submit">保存</button>
+</form><pre id="status" role="status"></pre><script src="options.js"></script></html>

@@ -1,0 +1,12 @@
+{
+  "name": "t3-link",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19 <27" },
+  "scripts": {
+    "start": "node bridge.mjs",
+    "setup": "node bridge.mjs --setup",
+    "test": "node --test test/*.test.mjs"
+  }
+}
