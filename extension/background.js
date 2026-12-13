@@ -26,7 +26,7 @@ async function getTab(sessionId) {
   }
   const { accountIndex = 0 } = await config();
   if (!Number.isInteger(Number(accountIndex)) || Number(accountIndex) < 0) throw new Error('Invalid Google account index');
-  const tab = await chrome.tabs.create({ url: `https://gemini.google.com/u/${Number(accountIndex)}/app`, active: false });
+  const tab = await chrome.tabs.create({ url: `https://gemini.google.com/u/${Number(accountIndex)}/app`, active: true });
   await chrome.storage.session.set({ [key]: tab.id });
   return tab.id;
 }
@@ -46,7 +46,15 @@ async function execute(job) {
     await waitForContent(tabId);
     if (aborted.has(job.id)) throw new Error('Cancelled before sending');
     const { accountEmail = '' } = await config();
-    const response = await chrome.tabs.sendMessage(tabId, { type: 'prompt', id: job.id, text: job.text, expectedAccount: accountEmail });
+    const response = await chrome.tabs.sendMessage(tabId, {
+      type: 'prompt',
+      id: job.id,
+      text: job.text,
+      model: job.model,
+      thinking: job.thinking,
+      mode: job.mode,
+      expectedAccount: accountEmail,
+    });
     await api('/result', { id: job.id, ...response });
   } catch (error) {
     await api('/result', { id: job.id, error: error.message }).catch(() => {});
@@ -66,10 +74,14 @@ async function poll() {
     }
     if (job) void execute(job);
     await chrome.action.setBadgeText({ text: 'ON' });
-    await chrome.storage.local.set({ status: 'Connected to local ACP bridge', statusAt: Date.now() });
+    await chrome.storage.local.set({ status: '已连接到本地 T3 ACP 桥接器', statusAt: Date.now() });
   } catch (error) {
-    await chrome.action.setBadgeText({ text: 'OFF' });
-    await chrome.storage.local.set({ status: error.message, statusAt: Date.now() });
+    const offline = /failed to fetch|networkerror|err_connection_refused|aborted/i.test(error.message ?? '');
+    await chrome.action.setBadgeText({ text: offline ? '' : 'ERR' });
+    await chrome.storage.local.set({
+      status: offline ? '待命中（等待 T3 发起 Gemini Web 任务）' : error.message,
+      statusAt: Date.now(),
+    });
   } finally { polling = false; }
 }
 function start() {

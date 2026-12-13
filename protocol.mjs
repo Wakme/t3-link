@@ -19,7 +19,7 @@ export class Rpc {
         else pending.resolve(message.result);
         return;
       }
-      Promise.resolve().then(() => this.handle(message.method, message.params ?? {})).then(
+      Promise.resolve().then(() => this.handle(message.method, message.params ?? {}, message.id !== undefined)).then(
         result => { if (message.id !== undefined) this.send({ id: message.id, result: result ?? {} }); },
         error => { if (message.id !== undefined) this.send({ id: message.id, error: { code: error.code ?? -32603, message: error.message } }); },
       );
