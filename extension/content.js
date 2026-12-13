@@ -8,10 +8,142 @@ const nodeLabel = node => [
   node?.innerText ?? node?.textContent,
 ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'MAT-ICON', 'MESSAGE-ACTIONS', 'FEEDBACK-BUTTONS', 'SOURCE-FOOTNOTE']);
+
+function codeFenceFor(code) {
+  const matches = code.match(/`+/g);
+  const longest = matches ? Math.max(...matches.map(m => m.length)) : 0;
+  return '`'.repeat(Math.max(3, longest + 1));
+}
+
+function normalizeLang(raw) {
+  const cleaned = (raw ?? '').trim().toLowerCase().replace(/^language-/, '');
+  if (!cleaned || cleaned === 'code' || cleaned === 'plain text' || cleaned === 'text' || /复制|copy/i.test(cleaned)) return '';
+  return cleaned.replace(/[^a-z0-9_+#.-]/g, '');
+}
+
+function serializeCodeBlock(node) {
+  const pre = node.tagName === 'PRE' ? node : node.querySelector('pre');
+  if (!pre) return '';
+  const codeEl = pre.querySelector('code') ?? pre;
+  const headerLang = node.querySelector?.('.code-block-decoration span, .code-block-header span, [data-test-id="code-block-language"]')?.textContent;
+  const classLang = (codeEl.className ?? '').match(/language-([a-z0-9_+#.-]+)/i)?.[1];
+  const lang = normalizeLang(classLang || headerLang);
+  const raw = (codeEl.textContent ?? '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+  const fence = codeFenceFor(raw);
+  return `\n\n${fence}${lang}\n${raw}\n${fence}\n\n`;
+}
+
+function serializeTable(table) {
+  const rows = [...table.querySelectorAll('tr')].map(tr =>
+    [...tr.querySelectorAll('th, td')].map(cell =>
+      serializeChildren(cell, 0).replace(/\s*\n+\s*/g, ' ').replace(/\|/g, '\\|').trim(),
+    ),
+  ).filter(cells => cells.length > 0);
+  if (rows.length === 0) return '';
+  const width = Math.max(...rows.map(r => r.length));
+  const pad = r => [...r, ...Array(width - r.length).fill('')];
+  const header = pad(rows[0]);
+  const sep = Array(width).fill('---');
+  const body = rows.slice(1).map(pad);
+  const lines = [
+    `| ${header.join(' | ')} |`,
+    `| ${sep.join(' | ')} |`,
+    ...body.map(r => `| ${r.join(' | ')} |`),
+  ];
+  return `\n\n${lines.join('\n')}\n\n`;
+}
+
+function serializeNode(node, listDepth = 0) {
+  if (!node) return '';
+  if (node.nodeType === 3) return (node.nodeValue ?? '').replace(/\s+/g, ' ');
+  if (node.nodeType !== 1) return '';
+  const tag = node.tagName.toUpperCase();
+  if (SKIP_TAGS.has(tag)) return '';
+  if (node.getAttribute?.('aria-hidden') === 'true') return '';
+  if (node.classList?.contains('code-block-decoration') || node.classList?.contains('response-footer')) return '';
+
+  if (tag === 'CODE-BLOCK' || (node.classList?.contains('code-block') && node.querySelector?.('pre'))) {
+    return serializeCodeBlock(node);
+  }
+  if (tag === 'PRE') return serializeCodeBlock(node);
+  if (tag === 'TABLE') return serializeTable(node);
+  if (tag === 'BR') return '\n';
+  if (tag === 'HR') return '\n\n---\n\n';
+  if (tag === 'CODE') {
+    const text = (node.textContent ?? '').replace(/\n+/g, ' ');
+    if (!text) return '';
+    const ticks = text.includes('`') ? '``' : '`';
+    const space = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+    return `${ticks}${space}${text}${space}${ticks}`;
+  }
+  if (tag === 'STRONG' || tag === 'B') {
+    const inner = serializeChildren(node, listDepth).trim();
+    return inner ? `**${inner}**` : '';
+  }
+  if (tag === 'EM' || tag === 'I') {
+    const inner = serializeChildren(node, listDepth).trim();
+    return inner ? `*${inner}*` : '';
+  }
+  if (tag === 'DEL' || tag === 'S') {
+    const inner = serializeChildren(node, listDepth).trim();
+    return inner ? `~~${inner}~~` : '';
+  }
+  if (tag === 'A') {
+    const inner = serializeChildren(node, listDepth).trim();
+    const href = node.getAttribute?.('href') ?? '';
+    if (!inner) return '';
+    return href && /^https?:\/\//i.test(href) && inner !== href ? `[${inner}](${href})` : inner;
+  }
+  if (/^H[1-6]$/.test(tag)) {
+    const level = Number(tag[1]);
+    const inner = serializeChildren(node, listDepth).trim();
+    return inner ? `\n\n${'#'.repeat(level)} ${inner}\n\n` : '';
+  }
+  if (tag === 'BLOCKQUOTE') {
+    const inner = serializeChildren(node, listDepth).trim();
+    if (!inner) return '';
+    return `\n\n${inner.split('\n').map(line => `> ${line}`).join('\n')}\n\n`;
+  }
+  if (tag === 'UL' || tag === 'OL') {
+    const items = [...(node.children ?? [])].filter(c => c.tagName?.toUpperCase() === 'LI');
+    const lines = items.map((li, idx) => {
+      const marker = tag === 'OL' ? `${idx + 1}. ` : '- ';
+      return serializeChildren(li, listDepth + 1)
+        .replace(/^\n+|\n+$/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .split('\n')
+        .map((line, i) => (i === 0 ? `${marker}${line}` : (line.trim() ? `  ${line}` : '')))
+        .join('\n');
+    }).filter(Boolean);
+    return lines.length ? `\n${listDepth === 0 ? '\n' : ''}${lines.join('\n')}${listDepth === 0 ? '\n\n' : ''}` : '';
+  }
+  if (tag === 'P') {
+    const inner = serializeChildren(node, listDepth).trim();
+    return inner ? `\n\n${inner}\n\n` : '';
+  }
+  return serializeChildren(node, listDepth);
+}
+
+function serializeChildren(node, listDepth) {
+  let out = '';
+  for (const child of node.childNodes ?? []) out += serializeNode(child, listDepth);
+  return out;
+}
+
+function domToMarkdown(root) {
+  if (!root) return '';
+  return serializeNode(root, 0)
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function responseText(node) {
   const body = node?.querySelector('.markdown, .model-response-text, message-content') ?? node;
   if (!body) return '';
-  return body.innerText?.trim() ?? '';
+  const md = domToMarkdown(body);
+  return md || (body.innerText?.trim() ?? '');
 }
 
 const button = pattern => [...document.querySelectorAll('button')].find(node =>

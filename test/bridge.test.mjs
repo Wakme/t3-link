@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -18,6 +19,78 @@ test('protocol rejects ambiguous output instead of executing inferred commands',
   assert.deepEqual(parseAnswer('```json\n{"type":"final","text":"ready"}\n```'), { type: 'final', text: 'ready' });
   assert.throws(() => parseAnswer('Please execute rm -rf /'));
   assert.throws(() => parseAnswer('{"type":"tool","name":"run_command","arguments":[]}'));
+});
+
+test('content.js domToMarkdown preserves tables, fenced code blocks, lists and strips UI buttons', async () => {
+  const src = await readFile(resolve(root, 'extension/content.js'), 'utf8');
+  const ctx = {
+    chrome: { runtime: { onMessage: { addListener() {} } } },
+    document: { querySelectorAll: () => [] },
+  };
+  vm.runInNewContext(src, ctx);
+  const el = (tag, attrs = {}, children = []) => {
+    const classes = new Set((attrs.class ?? '').split(/\s+/).filter(Boolean));
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      className: attrs.class ?? '',
+      classList: { contains: c => classes.has(c) },
+      getAttribute: k => attrs[k] ?? null,
+      childNodes: children,
+      children: children.filter(c => c.nodeType === 1),
+      get textContent() { return children.map(c => c.nodeType === 3 ? c.nodeValue : c.textContent).join(''); },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; },
+      querySelectorAll(sel) {
+        const parts = sel.split(',').map(s => s.trim());
+        const hits = [];
+        const matches = (n, p) => {
+          if (p.includes(' ')) {
+            const [parent, child] = p.split(/\s+/);
+            return matches(n, child) && n._parent && matches(n._parent, parent);
+          }
+          if (p.startsWith('.')) return n.classList.contains(p.slice(1));
+          if (p.startsWith('[')) return false;
+          return n.tagName.toLowerCase() === p.toLowerCase();
+        };
+        const walk = n => {
+          for (const c of n.children) {
+            c._parent = n;
+            if (parts.some(p => matches(c, p))) hits.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return hits;
+      },
+    };
+    return node;
+  };
+  const txt = s => ({ nodeType: 3, nodeValue: s });
+
+  const sample = el('div', { class: 'markdown' }, [
+    el('h3', {}, [txt('结论')]),
+    el('table', {}, [
+      el('tr', {}, [el('th', {}, [txt('列A')]), el('th', {}, [txt('列B')])]),
+      el('tr', {}, [el('td', {}, [txt('值1')]), el('td', {}, [el('code', {}, [txt('x|y')])])]),
+    ]),
+    el('code-block', {}, [
+      el('div', { class: 'code-block-decoration' }, [
+        el('span', {}, [txt('JavaScript')]),
+        el('button', {}, [txt('复制代码')]),
+      ]),
+      el('pre', {}, [el('code', {}, [txt('const ok = true;\n')])]),
+    ]),
+    el('ul', {}, [
+      el('li', {}, [el('strong', {}, [txt('重点')]), txt('：见 '), el('a', { href: 'https://example.com' }, [txt('文档')])]),
+    ]),
+  ]);
+
+  const md = ctx.domToMarkdown(sample);
+  assert.match(md, /^### 结论/m);
+  assert.match(md, /\| 列A \| 列B \|\n\| --- \| --- \|\n\| 值1 \| `x\\\|y` \|/);
+  assert.match(md, /```javascript\nconst ok = true;\n```/);
+  assert.ok(!md.includes('复制代码'));
+  assert.match(md, /- \*\*重点\*\*：见 \[文档\]\(https:\/\/example\.com\)/);
 });
 
 test('RPC permission wait can be cancelled without leaking its pending request', async () => {
