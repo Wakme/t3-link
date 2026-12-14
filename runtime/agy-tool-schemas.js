@@ -78,7 +78,7 @@ export const AGY_BUILTIN_DECLARATIONS = [
     },
     {
         name: "edit_file",
-        description: "Use this tool to edit an existing file. Follow these rules:\n1. Use this tool for a single contiguous block of edits. To edit multiple non-adjacent regions, make separate calls.\n2. Target must exactly match existing file text, including whitespace. Replacement must be a complete drop-in replacement for the Target.\n3. If Target appears multiple times in the file, every occurrence is replaced.",
+        description: "Use this tool to edit an existing file. Follow these rules:\n1. For one change, set Target and Replacement. To change several separate places in the same file, set Edits to a list of {Target, Replacement} pairs instead and make them all in one call.\n2. Target must exactly match existing file text, including whitespace. Replacement must be a complete drop-in replacement for the Target.\n3. If Target appears multiple times in the file, every occurrence is replaced. Every Target in Edits is located in the file as it is before the call; edits must not overlap.",
         parameters: {
             type: "OBJECT",
             properties: {
@@ -88,6 +88,25 @@ export const AGY_BUILTIN_DECLARATIONS = [
                     properties: ARTIFACT_METADATA_PROPERTIES,
                     required: [...ARTIFACT_METADATA_REQUIRED],
                 },
+                Edits: {
+                    type: "ARRAY",
+                    description: "Several non-overlapping edits to make in this file in one call, instead of Target and Replacement.",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            Target: {
+                                type: "STRING",
+                                description: "The exact string to be replaced, including whitespace.",
+                                minLength: "1",
+                            },
+                            Replacement: {
+                                type: "STRING",
+                                description: "The content to replace this Target with. Use an empty string to delete it.",
+                            },
+                        },
+                        required: ["Target", "Replacement"],
+                    },
+                },
                 Path: {
                     type: "STRING",
                     description: "The absolute path of the file to modify.",
@@ -95,15 +114,15 @@ export const AGY_BUILTIN_DECLARATIONS = [
                 },
                 Replacement: {
                     type: "STRING",
-                    description: "The content to replace the target with. Leave empty to delete the target.",
+                    description: "The content to replace the target with. Leave empty to delete the target. Required unless Edits is set.",
                 },
                 Target: {
                     type: "STRING",
-                    description: "The exact string to be replaced. This must be the exact character-sequence to be replaced, including whitespace. Be very careful to include any leading whitespace otherwise this will not work at all. If the string appears multiple times in the file, every occurrence is replaced.",
+                    description: "The exact string to be replaced. This must be the exact character-sequence to be replaced, including whitespace. Required unless Edits is set.",
                     minLength: "1",
                 },
             },
-            required: ["Path", "Target", "Replacement"],
+            required: ["Path"],
         },
     },
     {
@@ -245,6 +264,30 @@ function validateObjectAgainstSchema(obj, schema, pathPrefix, bullets) {
         else if (wantType === "boolean") {
             if (typeof val !== "boolean") {
                 bullets.push(`at '${ptr}': got ${jsonTypeLabel(val)}, want boolean`);
+            }
+        }
+        else if (wantType === "array") {
+            if (!Array.isArray(val)) {
+                bullets.push(`at '${ptr}': got ${jsonTypeLabel(val)}, want array`);
+                continue;
+            }
+            const itemSchema = propSchema.items;
+            if (itemSchema && typeof itemSchema === "object") {
+                const itemType = String(itemSchema.type ?? "").toLowerCase();
+                for (let idx = 0; idx < val.length; idx += 1) {
+                    const item = val[idx];
+                    const itemPtr = `${ptr}/${idx}`;
+                    if (itemType === "object") {
+                        if (!item || typeof item !== "object" || Array.isArray(item)) {
+                            bullets.push(`at '${itemPtr}': got ${jsonTypeLabel(item)}, want object`);
+                            continue;
+                        }
+                        validateObjectAgainstSchema(item, itemSchema, itemPtr, bullets);
+                    }
+                    else if (itemType === "string" && typeof item !== "string") {
+                        bullets.push(`at '${itemPtr}': got ${jsonTypeLabel(item)}, want string`);
+                    }
+                }
             }
         }
         else if (wantType === "object") {

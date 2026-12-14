@@ -3,13 +3,34 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { expandHomePath } from "./path-utils.js";
 const MAX_DESCRIPTION_CHARS = 160;
-const MAX_SKILLS_PROMPT_CHARS = 4_500;
+const MAX_SKILLS_PROMPT_CHARS = 5_000;
+function discoverAgySkillDirs(home) {
+    const dirs = [join(home, ".gemini", "config", "skills")];
+    const agyBase = join(home, ".t3", "userdata", "providers", "antigravity");
+    if (existsSync(agyBase)) {
+        try {
+            for (const entry of readdirSync(agyBase).sort()) {
+                const userSkills = join(agyBase, entry, "config", "skills");
+                const builtinSkills = join(agyBase, entry, "antigravity-acp", "builtin", "skills");
+                if (existsSync(userSkills))
+                    dirs.push(userSkills);
+                if (existsSync(builtinSkills))
+                    dirs.push(builtinSkills);
+            }
+        }
+        catch {
+            // ignore
+        }
+    }
+    return dirs;
+}
 export function discoverLocalSkills(config) {
     if (!config.enabled)
         return [];
     const home = homedir();
     const candidates = [
-        ...config.paths.map((p) => resolve(expandHomePath(p))),
+        ...(config.paths ?? []).map((p) => resolve(expandHomePath(p))),
+        ...discoverAgySkillDirs(home),
         join(home, ".agents", "skills"),
         join(home, ".claude", "skills"),
         join(home, ".codex", "skills"),

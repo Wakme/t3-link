@@ -1,6 +1,20 @@
 # T3 Link
 
-T3 Link 将浏览器中已登录的 **Gemini Web** 作为本地 ACP 提供方接入 **T3 Code**，支持在 T3 Code 聊天界面直接选择 Gemini 模型、思考等级与对话/任务模式。
+T3 Link 将浏览器中已登录的 **Gemini Web** 作为本地 ACP 提供方接入 **T3 Code**，并内置完整的 **Antigravity (`agy`) 本地工具引擎**、**Code Mode**、**本地 Skills / 规则注入**、**实时任务清单 (`update_steps`)** 与 **懒加载 MCP 桥接**，同时支持直接在 T3 Code 界面切换 Gemini 模型、思考等级与对话/任务模式。
+
+## 内置本地工具与 `agy` 能力
+
+- **5 个原生 `agy` 确定性本地工具**（`runtime/agy-*`）：
+  - `read_file`：800 行 / 46,080 字节分页读取（UTF-8 安全 `ByteOffset` 续读 + 图片/PDF/音视频嗅探）
+  - `write_file`：自动建父目录、支持 `Overwrite` 与保留权限位
+  - `edit_file`：支持单处 `Target`/`Replacement` 与**多处原子 `Edits` 批量编辑**（自动兼容 LF/CRLF）
+  - `run_command`：真实 `80×24` PTY `zsh` 执行、ANSI 清洗、默认 30s 智能等待与超长输出截断落盘
+  - `manage_task`：后台任务 `list` / `status` / `send_input` / `kill`
+- **Code Mode（`execute` / `poll_execution` / `cancel_execution`）**：单次网页回合内执行异步 JS，批量串联多个本地文件与命令操作。
+- **实时计划清单（`update_steps`）**：直接发出原生 ACP `plan` 更新，在 T3 Code 界面展示步骤进度。
+- **自动工作区、Skills 与用户规则上下文**：首轮自动附带当前项目 `cwd` 与顶层目录概览，自动扫描 `agy` / `~/.agents` / `~/.claude` / `~/.codex` / `~/.devspace` 本地 `SKILL.md` 及 `~/.gemini/GEMINI.md` 规则。
+- **按需懒加载 MCP 桥接（`mcp_list_tools` / `mcp_call`）**：自动接入 T3 Code 传入的 `mcpServers` 及本机 `agy` 配置的 MCP 服务（如 `lcu` / `bark` 等），仅在实际调用时建立连接。
+- **权限与安全**：所有本地工具调用均走 ACP `session/request_permission`（支持 `Allow once` / `Allow for session` / `Reject`），兼容 T3 Code 全权限与审批模式；如需关闭本地工具回退纯对话，可设环境变量 `GEMINI_BRIDGE_TOOLS=0`。
 
 ## 支持的模型与选项
 

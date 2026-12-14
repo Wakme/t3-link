@@ -483,8 +483,29 @@ export function executeEditFile(args) {
     const rawPath = String(args.Path ?? "");
     const resolvedPath = parseAbsoluteToolPath(rawPath);
     const cleanPath = cleanDisplayPath(resolvedPath);
-    const target = String(args.Target ?? "");
-    const replacement = String(args.Replacement ?? "");
+    const hasEdits = Array.isArray(args.Edits);
+    const hasSingle = args.Target !== undefined || args.Replacement !== undefined;
+    if (hasEdits && hasSingle) {
+        throw new AgyToolExecutionError("cannot specify both Edits and Target/Replacement in the same edit_file call");
+    }
+    let editSpecs;
+    if (hasEdits) {
+        if (args.Edits.length === 0) {
+            throw new AgyToolExecutionError("Edits must contain at least one {Target, Replacement} entry");
+        }
+        editSpecs = args.Edits.map((e, idx) => {
+            if (!e || typeof e.Target !== "string" || e.Target.length === 0 || typeof e.Replacement !== "string") {
+                throw new AgyToolExecutionError(`Edits[${idx}] requires non-empty string Target and string Replacement`);
+            }
+            return { target: e.Target, replacement: e.Replacement };
+        });
+    }
+    else {
+        if (typeof args.Target !== "string" || args.Target.length === 0 || typeof args.Replacement !== "string") {
+            throw new AgyToolExecutionError("Target and Replacement are required unless Edits is provided");
+        }
+        editSpecs = [{ target: args.Target, replacement: args.Replacement }];
+    }
     const created = formatAgyTimestamp();
     if (!existsSync(cleanPath)) {
         // Distinguish dangling symlink (existsSync false while lstatSync succeeds) -> same agy message
@@ -536,27 +557,72 @@ export function executeEditFile(args) {
     }
     const mode = detectEolMode(content);
     let replaced;
-    if (mode === "mixed") {
-        replaced = literalReplaceAll(content, target, replacement);
-    }
-    else {
-        const hay = content.replace(/\r\n/g, "\n");
-        const needle = target.replace(/\r\n/g, "\n");
-        let repl = replacement.replace(/\r\n/g, "\n");
-        if (hay.includes(needle)) {
-            if (mode === "crlf")
-                repl = repl.replace(/\n/g, "\r\n");
-            replaced = spliceNormalizedIntoRaw(content, hay, needle, repl);
+    if (editSpecs.length === 1) {
+        const { target, replacement } = editSpecs[0];
+        if (mode === "mixed") {
+            replaced = literalReplaceAll(content, target, replacement);
         }
         else {
-            let fallbackRepl = replacement.replace(/\r\n/g, "\n");
-            if (mode === "crlf")
-                fallbackRepl = fallbackRepl.replace(/\n/g, "\r\n");
-            replaced = literalReplaceAll(content, target, fallbackRepl);
+            const hay = content.replace(/\r\n/g, "\n");
+            const needle = target.replace(/\r\n/g, "\n");
+            let repl = replacement.replace(/\r\n/g, "\n");
+            if (hay.includes(needle)) {
+                if (mode === "crlf")
+                    repl = repl.replace(/\n/g, "\r\n");
+                replaced = spliceNormalizedIntoRaw(content, hay, needle, repl);
+            }
+            else {
+                let fallbackRepl = replacement.replace(/\r\n/g, "\n");
+                if (mode === "crlf")
+                    fallbackRepl = fallbackRepl.replace(/\n/g, "\r\n");
+                replaced = literalReplaceAll(content, target, fallbackRepl);
+            }
+        }
+        if (replaced.count === 0) {
+            throw new AgyToolExecutionError("target content not found in the file; the Target must exactly match existing file text, including whitespace");
         }
     }
-    if (replaced.count === 0) {
-        throw new AgyToolExecutionError("target content not found in the file; the Target must exactly match existing file text, including whitespace");
+    else {
+        const hay = mode === "mixed" ? content : content.replace(/\r\n/g, "\n");
+        const indexMap = new Int32Array(hay.length + 1);
+        let r = 0;
+        for (let i = 0; i <= hay.length; i += 1) {
+            indexMap[i] = r;
+            if (i < hay.length) {
+                r += (mode !== "mixed" && hay[i] === "\n" && content[r] === "\r" && content[r + 1] === "\n") ? 2 : 1;
+            }
+        }
+        const missing = [];
+        const spans = [];
+        for (let i = 0; i < editSpecs.length; i += 1) {
+            const { target, replacement } = editSpecs[i];
+            const needle = mode === "mixed" ? target : target.replace(/\r\n/g, "\n");
+            let repl = mode === "mixed" ? replacement : replacement.replace(/\r\n/g, "\n");
+            if (mode === "crlf")
+                repl = repl.replace(/\n/g, "\r\n");
+            const hits = findNonOverlappingIndices(hay, needle);
+            if (hits.length === 0) {
+                missing.push(`Edits[${i}]`);
+                continue;
+            }
+            for (const hitIdx of hits) {
+                spans.push({ start: indexMap[hitIdx], end: indexMap[hitIdx + needle.length], repl, editIndex: i });
+            }
+        }
+        if (missing.length > 0) {
+            throw new AgyToolExecutionError(`target content not found for ${missing.join(", ")}; every Target must exactly match existing file text, including whitespace`);
+        }
+        spans.sort((a, b) => a.start - b.start || a.end - b.end);
+        for (let i = 1; i < spans.length; i += 1) {
+            if (spans[i].start < spans[i - 1].end) {
+                throw new AgyToolExecutionError(`overlapping edits detected between Edits[${spans[i - 1].editIndex}] and Edits[${spans[i].editIndex}]; combine neighboring changes into one edit`);
+            }
+        }
+        let out = content;
+        for (let i = spans.length - 1; i >= 0; i -= 1) {
+            out = out.slice(0, spans[i].start) + spans[i].repl + out.slice(spans[i].end);
+        }
+        replaced = { out, count: spans.length, firstRawIdx: spans[0].start };
     }
     let startLine = 1;
     for (let i = 0; i < replaced.firstRawIdx; i += 1) {
